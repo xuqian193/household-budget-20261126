@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Hearth & Ledger — a household budget site that works: track income and spending, set budgets, save for goals, and see where the money goes. Fully offline.">
+<title>Hearth &amp; Ledger — Household Budget</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#/"><span class="brand-mark" aria-hidden="true">⌂</span> Hearth &amp; Ledger</a>
+    <nav class="mainnav" aria-label="Main">
+      <a href="#/" data-nav="home">Dashboard</a>
+      <a href="#/transactions" data-nav="transactions">Transactions</a>
+      <a href="#/budgets" data-nav="budgets">Budgets</a>
+      <a href="#/goals" data-nav="goals">Goals</a>
+      <a href="#/reports" data-nav="reports">Reports</a>
+      <a href="#/guide" data-nav="guide">Guide</a>
+    </nav>
+  </div>
+</header>
+<main id="app" class="wrap"></main>
+<footer class="footer">
+  <div class="wrap">
+    <p><strong>Hearth &amp; Ledger</strong> keeps a household's books in the browser only —
+    every entry is stored on this device (localStorage). There is no account, no server and no
+    tracking. The Rivera household's November 2026 books ship with the site as a starting point;
+    edit them freely, export a CSV, or reset the demo data from the Guide page.</p>
+    <p class="foot-links"><a href="#/guide">Budget guide</a> · <a href="#/reports">Reports</a> ·
+    <a href="#/goals">Savings goals</a></p>
+  </div>
+</footer>
+</body>
+</html>
