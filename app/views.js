@@ -4,7 +4,7 @@ import {
   totalsFor, spentByCategory, budgetStatus, fiftyThirtyTwenty,
   monthLabel, shortMonth, monthsToGoal,
 } from './store.js';
-import { money, moneyCents, pct, dateLabel, esc } from './format.js';
+import { money, moneyCents, pct, dateLabel, esc, todayStr } from './format.js';
 import { donut, groupedBars } from './charts.js';
 
 const catLabel = (id) => (CATEGORIES.find((c) => c.id === id) || INCOME_CATEGORIES.find((c) => c.id === id) || { label: id }).label;
@@ -58,7 +58,6 @@ export function dashboardView(state, month) {
   const over = budgetStatus(state, month).filter((b) => b.pct >= 100);
   const near = budgetStatus(state, month).filter((b) => b.pct >= 80 && b.pct < 100);
   const saved = state.goals.reduce((s, g) => s + g.monthly, 0);
-  const savingsRate = income > 0 ? ((income - spending) / income) * 100 : 0;
   const recent = [...state.transactions]
     .filter((t) => t.date.slice(0, 7) === month)
     .sort((a, b) => (a.date < b.date ? 1 : -1))
@@ -71,19 +70,20 @@ export function dashboardView(state, month) {
     <h1>${monthLabel(month)}, at a glance</h1>
     ${monthNav(month)}
     ${count === 0 ? `<p class="note">No transactions recorded for ${monthLabel(month)} yet — the household's
-    books on this site start in November 2026. Add the month's transactions on the
+    books on this site start in June 2026. Add the month's transactions on the
     <a href="#/transactions?month=${month}">Transactions</a> page, or go back to November.</p>` : ''}
   </section>
 
   <div class="stat-tiles">
     <div class="tile"><div class="num">${money(income)}</div><div class="lbl">income in ${shortMonth(month)}</div><div class="sub">${count} transactions</div></div>
     <div class="tile"><div class="num">${money(spending)}</div><div class="lbl">spent in ${shortMonth(month)}</div><div class="sub">of ${money(totalBudget)} budgeted</div></div>
-    <div class="tile"><div class="num ${left < 0 ? 'neg' : ''}">${money(left)}</div><div class="lbl">left over</div><div class="sub">${pct(savingsRate, 1)} of income unspent</div></div>
-    <div class="tile"><div class="num">${money(saved)}</div><div class="lbl">set aside for goals</div><div class="sub">standing monthly transfers</div></div>
+    <div class="tile"><div class="num ${left < 0 ? 'neg' : ''}">${money(left)}</div><div class="lbl">left over</div><div class="sub">of which ${money(saved)} is already set aside for goals</div></div>
+    <div class="tile"><div class="num">${money(saved)}</div><div class="lbl">set aside for goals</div><div class="sub">standing monthly transfers · inside the leftover</div></div>
   </div>
 
   ${over.length ? `<div class="alert"><strong>Over budget:</strong> ${over.map((b) => `${catLabel(b.category)} (${money(b.spent)} of ${money(b.limit)})`).join(', ')}. See <a href="#/budgets">Budgets</a>.</div>` : ''}
-  ${!over.length && near.length ? `<div class="alert soft"><strong>Heads up:</strong> ${near.map((b) => `${catLabel(b.category)} is at ${pct(b.pct)} of its budget`).join(', ')}.</div>` : ''}
+  ${!over.length && near.length > 3 ? `<div class="alert soft"><strong>Heads up:</strong> ${near.length} categories are past 80% of budget — ${money(totalBudget - spending)} of the month's budget is left.</div>` : ''}
+  ${!over.length && near.length && near.length <= 3 ? `<div class="alert soft"><strong>Heads up:</strong> ${near.map((b) => `${catLabel(b.category)} is at ${pct(b.pct)} of its budget`).join(', ')}.</div>` : ''}
 
   <div class="grid2">
     <section class="card">
@@ -97,7 +97,7 @@ export function dashboardView(state, month) {
     </section>
     <section class="card">
       <h2>50 / 30 / 20 check</h2>
-      <p class="hint">The old rule of thumb: about 50% of take-home pay on needs, 30% on wants, 20% on savings and extra debt payments. Here's November.</p>
+      <p class="hint">The old rule of thumb: about 50% of take-home pay on needs, 30% on wants, 20% on savings and extra debt payments. Here's ${shortMonth(month)}.</p>
       ${ruleRow('Needs', f.needs, f.income, 50)}
       ${ruleRow('Wants', f.wants, f.income, 30)}
       ${ruleRow('Savings & goals', f.saved + Math.max(0, f.unassigned), f.income, 20)}
@@ -155,7 +155,7 @@ export function transactionsView(state, month) {
   <section class="card">
     <h2>Add a transaction</h2>
     <form id="add-tx" class="form-grid">
-      <div class="field"><label for="f-date">Date</label><input id="f-date" type="date" value="2026-11-28" required></div>
+      <div class="field"><label for="f-date">Date</label><input id="f-date" type="date" value="${todayStr()}" required></div>
       <div class="field"><label for="f-type">Type</label>
         <select id="f-type"><option value="expense">Expense</option><option value="income">Income</option></select></div>
       <div class="field"><label for="f-cat">Category</label><select id="f-cat">
@@ -199,18 +199,24 @@ export function budgetsView(state, month) {
   const totalLimit = rows.reduce((s, r) => s + r.limit, 0);
   const totalSpent = rows.reduce((s, r) => s + r.spent, 0);
   const { income } = totalsFor(state, month);
+  const saved = state.goals.reduce((s, g) => s + g.monthly, 0);
+  // What's left with no job after the category limits and the standing goal
+  // transfers. In November that is fifty cents: income $7,308.50, limits
+  // $5,858, transfers $1,450. (Limits and transfers are November's, so in a
+  // lower-income past month this can go below zero — then nothing is left.)
+  const unassigned = income - totalLimit - saved;
 
   return `
   <p class="crumb"><a href="#/">Dashboard</a> / Budgets</p>
   <h1>Budgets — ${monthLabel(month)}</h1>
   <p class="lede">A limit for every category, set once and checked all month. Edit any limit and
   save — the dashboard and reports update at once. Total budget
-  <strong>${money(totalLimit)}</strong> against ${money(income)} of income.</p>
+  <strong>${money(totalLimit)}</strong> against ${money(income)} of income${month === state.household.month ? `, and another ${money(saved)} a month goes straight to savings goals, leaving ${moneyCents(Math.max(0, unassigned))} unassigned` : ''}.</p>
 
   <div class="stat-tiles">
     <div class="tile"><div class="num">${money(totalSpent)}</div><div class="lbl">spent of ${money(totalLimit)} budgeted</div><div class="sub">${pct(totalLimit ? (totalSpent / totalLimit) * 100 : 0)} of the month's budget used</div></div>
     <div class="tile"><div class="num">${money(totalLimit - totalSpent)}</div><div class="lbl">budget left</div><div class="sub">${rows.filter((r) => r.pct >= 100).length} categor${rows.filter((r) => r.pct >= 100).length === 1 ? 'y' : 'ies'} over budget</div></div>
-    <div class="tile"><div class="num">${money(income - totalLimit)}</div><div class="lbl">income not budgeted</div><div class="sub">every dollar needs a job — see the guide</div></div>
+    <div class="tile"><div class="num">${moneyCents(Math.max(0, unassigned))}</div><div class="lbl">left unassigned</div><div class="sub">${unassigned >= 0 ? `after budgets and ${money(saved)} to goals — every dollar has a job` : 'budgets and transfers are set from November, a higher-income month'}</div></div>
   </div>
 
   <section class="card">
@@ -242,7 +248,7 @@ export function goalsView(state) {
   <p class="crumb"><a href="#/">Dashboard</a> / Savings goals</p>
   <h1>Savings goals</h1>
   <p class="lede">Three things the Riveras are saving for, with a standing transfer into each
-  every month. Add money, watch the finish date move closer.</p>
+  every month. Record a transfer when money moves into a goal and watch the finish date move closer.</p>
 
   <div class="grid2">
     ${state.goals.map((g) => {
@@ -257,9 +263,10 @@ export function goalsView(state) {
         <p class="hint">${pct(p, 1)} saved · ${money(left)} to go ·
         ${months === 0 ? 'done!' : months === null ? 'no monthly transfer set' : 'about ' + months + ' month' + (months === 1 ? '' : 's') + ' left at ' + money(g.monthly) + '/month'}</p>
         <form class="inline-form" data-goal-form="${g.id}">
-          <label>Add $ <input type="number" min="1" step="1" placeholder="100" required aria-label="Amount to add to ${esc(g.name)}"></label>
-          <button class="btn" type="submit">Add to goal</button>
+          <label>Transfer $ <input type="number" min="1" step="1" placeholder="100" required aria-label="Amount transferred to ${esc(g.name)}"></label>
+          <button class="btn" type="submit">Record a transfer</button>
         </form>
+        <p class="hint">This records money already moved to the goal — it doesn't change spending.</p>
         <p><button class="linkbtn" type="button" data-action="delete-goal" data-id="${g.id}">Remove this goal</button></p>
       </section>`;
     }).join('')}
@@ -280,10 +287,17 @@ export function goalsView(state) {
 
 // ---- Reports ----
 export function reportsView(state, month) {
-  const months = [...state.history.map((h) => h.month), month];
   const cur = totalsFor(state, month);
-  const income = [...state.history.map((h) => h.income), cur.income];
-  const spending = [...state.history.map((h) => h.spending), cur.spending];
+  // Closed months are the history before the viewed month. The viewed month
+  // is appended only when it isn't already one of them, so opening Reports
+  // with ?month=2026-06 shows June once, with its real figures — never a
+  // duplicate June paired with a $0 "current" month.
+  const closed = state.history.filter((h) => h.month < month);
+  const inHistory = state.history.some((h) => h.month === month);
+  const histMonth = inHistory ? state.history.find((h) => h.month === month) : null;
+  const months = [...closed.map((h) => h.month), month];
+  const income = [...closed.map((h) => h.income), inHistory ? histMonth.income : cur.income];
+  const spending = [...closed.map((h) => h.spending), inHistory ? histMonth.spending : cur.spending];
   const spent = spentByCategory(state, month);
   const topCats = CATEGORIES.map((c) => ({ ...c, value: spent[c.id] || 0 }))
     .filter((c) => c.value > 0).sort((a, b) => b.value - a.value);
@@ -292,21 +306,24 @@ export function reportsView(state, month) {
     .filter((t) => t.type === 'expense' && t.date.slice(0, 7) === month)
     .sort((a, b) => b.amount - a.amount).slice(0, 5);
   const f = fiftyThirtyTwenty(state, month);
-  const avgSpending = Math.round(state.history.reduce((s, h) => s + h.spending, 0) / state.history.length);
-  const avgIncome = Math.round(state.history.reduce((s, h) => s + h.income, 0) / state.history.length);
+  const avgSpending = closed.length ? Math.round(closed.reduce((s, h) => s + h.spending, 0) / closed.length) : 0;
+  const avgIncome = closed.length ? Math.round(closed.reduce((s, h) => s + h.income, 0) / closed.length) : 0;
+  const closedLabel = closed.length > 1 ? `${shortMonth(closed[0].month)}–${shortMonth(closed[closed.length - 1].month)}` : closed.length === 1 ? shortMonth(closed[0].month) : '';
+  const closedNote = closed.length === 0
+    ? `${monthLabel(month)} is the first month in the household's books on this site.`
+    : `${closedLabel} ${closed.length === 1 ? 'is' : 'are'} the household's closed books; ${shortMonth(month)} is live and changes as transactions are added. Average spending over the closed month${closed.length === 1 ? '' : 's'}: ${money(avgSpending)} a month on ${money(avgIncome)} of income.`;
   const diningNow = spent.dining || 0;
   const diningBudget = state.budgets.dining || 0;
 
   return `
   <p class="crumb"><a href="#/">Dashboard</a> / Reports</p>
-  <h1>Reports — six months to ${monthLabel(month)}</h1>
-  <p class="lede">Income against spending, month by month, and where November's money actually went.</p>
+  <h1>Reports — ${months.length === 1 ? monthLabel(month) : `${months.length} months to ${monthLabel(month)}`}</h1>
+  <p class="lede">Income against spending, month by month, and where ${shortMonth(month)}'s money actually went.</p>
 
   <section class="card">
     <h2>Income vs spending</h2>
     ${groupedBars(months.map(shortMonth), income, spending)}
-    <p class="hint">June–October are the household's closed books; November is live and changes as
-    transactions are added. Average spending over the five closed months: ${money(avgSpending)} a month on ${money(avgIncome)} of income.</p>
+    <p class="hint">${closedNote}</p>
   </section>
 
   <div class="grid2">
@@ -329,7 +346,7 @@ export function reportsView(state, month) {
   <section class="card">
     <h2>50 / 30 / 20, in full</h2>
     <table class="data">
-      <thead><tr><th>Bucket</th><th>November</th><th>Share of income</th><th>Rule of thumb</th></tr></thead>
+      <thead><tr><th>Bucket</th><th>${shortMonth(month)}</th><th>Share of income</th><th>Rule of thumb</th></tr></thead>
       <tbody>
         <tr><td>Needs — housing, groceries, transport, utilities, health, kids</td><td>${money(f.needs)}</td><td>${pct(f.income ? (f.needs / f.income) * 100 : 0)}</td><td>~50%</td></tr>
         <tr><td>Wants — dining out, entertainment, shopping, other</td><td>${money(f.wants)}</td><td>${pct(f.income ? (f.wants / f.income) * 100 : 0)}</td><td>~30%</td></tr>
@@ -412,10 +429,14 @@ export function bindApp(state) {
       }
       const { addTransaction } = storeApi;
       addTransaction(state, { date, type, category, payee, note, amount });
-      if (msg) msg.textContent = `Added ${type === 'income' ? 'income' : 'expense'} of ${moneyCents(amount)} — ${payee}.`;
+      const label = `Added ${type === 'income' ? 'income' : 'expense'} of ${moneyCents(amount)} — ${payee}.`;
       event.target.reset();
-      document.getElementById('f-date').value = '2026-11-28';
       rerender();
+      // Set the confirmation after rerender: rerender rebuilds the form,
+      // so a message set before it would be wiped out with the old element.
+      const msgAfter = document.getElementById('add-msg');
+      if (msgAfter) msgAfter.textContent = label;
+      document.getElementById('f-date').value = todayStr();
     }
     if (event.target.id === 'add-goal') {
       event.preventDefault();
@@ -429,8 +450,10 @@ export function bindApp(state) {
         return;
       }
       storeApi.addGoal(state, { name, target, saved: 0, monthly, note });
-      if (msg) msg.textContent = `Goal “${name}” created.`;
+      const label = `Goal “${name}” created.`;
       rerender();
+      const msgAfter = document.getElementById('goal-msg');
+      if (msgAfter) msgAfter.textContent = label;
     }
     const goalForm = event.target.closest('[data-goal-form]');
     if (goalForm) {

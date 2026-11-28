@@ -80,6 +80,9 @@ export function budgetStatus(state, month) {
 }
 
 // 50/30/20 split of take-home pay: needs / wants / savings & extra debt pay.
+// "Savings" here is every dollar not spent (income - spending): the standing
+// goal transfers plus whatever is left unassigned. When spending is about 80%
+// of income, that lands near 20% — the rule's savings lane.
 export function fiftyThirtyTwenty(state, month) {
   const { income, spending } = totalsFor(state, month);
   const spent = spentByCategory(state, month);
